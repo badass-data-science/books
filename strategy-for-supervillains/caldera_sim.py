@@ -12,7 +12,7 @@ responsive (patrols, then sweeps, where Cells have raided), and oracle, which
 cheats by seeing the hidden Cells, to show the best any Incumbent could do.
 The Insurgent bots: raid, politics (rallies and organizes), mixed, and smart.
 
-Where the rules in Appendix E are silent or ambiguous, the program makes an
+Where bots can't follow a rule in Appendix E as written, the program makes an
 assumption and prints it. The last few tables try house rules that change how
 raiding works; try your own by editing the Game class.
 
@@ -31,13 +31,10 @@ START_GARRISONS, START_CELLS = 12, 4
 RIVAL_START, RIVAL_TARGET = 6, 20
 
 ASSUMPTIONS = [
-    "Move isn't in the Resolve order; the Incumbent's Moves resolve with its Resupply, Patrol, and Govern (before Sweeps), and the Insurgent's with its other actions, last.",
-    "Friction (a 1) cancels an action but its cost is still paid: a failed Govern still costs 2 Supply, and a failed Sweep still costs 1 Patience.",
-    "Suspected has no effect in the rules, so it only informs the bots (an Incumbent may choose to Patrol or Sweep where Cells have raided).",
-    "The Rival's price has no currency in the rules (neither side holds Tokens), so sales are free; the Rival earns only its 1 a round plus 1 per Patience lost.",
-    "The Rival may make one sale to each side a round (\"Nothing stops the Rival from selling to both\").",
-    "The Rival's win (\"neither side has yet won by the end of Round 12\") can never happen as written, since the Incumbent wins at the end if the Insurgent hasn't. It's read here as \"nobody won at once, before the end of Round 12.\"",
-    "The Pillars move Support after the Insurgent's actions and before the end-of-round win check; their offers aren't modeled.",
+    "Appendix E's rules settle the order of play, Friction's costs, Suspected (no effect), the Rival's one sale to each side a round, and when the Pillars and the Rival act; the simulator follows them.",
+    "Instant wins are checked after every step, so a game ends the moment Patience reaches zero or the last Cell is gone.",
+    "The Rival's price is a non-binding promise, which bots can't make, so its sales are free; the Pillars' offers aren't modeled either.",
+    "The Rival wins only if the game reaches the end of Round 12 without an instant win, as the rules say, sharing the win with whoever wins at the end.",
 ]
 
 
@@ -163,15 +160,15 @@ class Game:
         """Keep every island off +2 and -2, and keep the Insurgent alive enough to matter."""
         if not self.pillars:
             return
-        s = self.support
+        s, used = self.support, set()          # two different islands, 1 each
         for _ in range(2):
-            extreme = [i for i in range(N) if abs(s[i]) == 2]
+            extreme = [i for i in range(N) if abs(s[i]) == 2 and i not in used]
             if extreme:
-                i = self.rng.choice(extreme); s[i] -= 1 if s[i] > 0 else -1
+                i = self.rng.choice(extreme); s[i] -= 1 if s[i] > 0 else -1; used.add(i)
             elif sum(self.cells) < 3:
-                blocked = [i for i in range(N) if self.cells[i] and s[i] < 0]
+                blocked = [i for i in range(N) if self.cells[i] and s[i] < 0 and i not in used]
                 if blocked:
-                    i = self.rng.choice(blocked); s[i] += 1
+                    i = self.rng.choice(blocked); s[i] += 1; used.add(i)
 
     # -- a round ----------------------------------------------------------------
     def play(self):
@@ -183,6 +180,8 @@ class Game:
                 self.supply -= UPKEEP
             else:
                 self.patience -= UPKEEP - self.supply; self.supply = 0
+            if self.over():
+                return self.over_result(rnd)
             # 2. Plan
             inc, ins = self.incumbent_plan(), self.insurgent_plan()
             # Rival sells after the plans are revealed, before Friction
@@ -216,7 +215,9 @@ class Game:
             for a, t, ok in inc:
                 if a != "sweep":
                     continue
-                self.patience -= 1
+                self.patience -= 1           # paid even if Friction stops the Sweep
+                if self.over():
+                    return self.over_result(rnd)
                 if not ok:
                     continue
                 easy = t in revealed or (self.suspected_rule and t in self.suspected)
@@ -225,6 +226,8 @@ class Game:
                 self.support[t] = min(2, self.support[t] + 1)
                 if d6(rng) <= 2:
                     self.cells[t] += 1
+                if self.over():
+                    return self.over_result(rnd)
             for a, t, ok in ins:
                 if not ok or self.cells[t] == 0:
                     continue
@@ -246,17 +249,25 @@ class Game:
                             self.support[t] = max(-2, self.support[t] - 1)
                 elif a == "move":
                     self.cells[t] -= 1; self.cells[self.rng.choice(neighbors(t))] += 1
+                if self.over():
+                    return self.over_result(rnd)
             self.pillars_move()
             if self.rival:
                 self.tokens += 1 + max(0, lost_before - self.patience)
-            # instant wins
-            if self.patience <= 0:
-                return self.result("insurgent", "patience", rnd)
-            if sum(self.cells) == 0:
-                return self.result("incumbent", "no cells", rnd)
+            if self.over():
+                return self.over_result(rnd)
         if sum(1 for x in self.support if x >= 1) >= 4:
             return self.result("insurgent", "islands", ROUNDS)
         return self.result("incumbent", "held", ROUNDS)
+
+    def over(self):
+        """An instant win: Patience at zero, or no Cells left."""
+        return self.patience <= 0 or sum(self.cells) == 0
+
+    def over_result(self, rnd):
+        if self.patience <= 0:
+            return self.result("insurgent", "patience", rnd)
+        return self.result("incumbent", "no cells", rnd)
 
     def result(self, winner, how, rnd):
         pillars_win = (self.pillars and rnd == ROUNDS and self.patience >= 8
@@ -286,7 +297,7 @@ def run(games, seed, **opts):
 
 def report(games, seed):
     print(f"Caldera bot simulation: {games} games per matchup, seed {seed}.\n")
-    print("Assumptions where Appendix E is silent or ambiguous:")
+    print("Assumptions the simulator makes:")
     for k, a in enumerate(ASSUMPTIONS, 1):
         print(f"  {k}. {a}")
     print("\nIncumbent bots: hard (sweeps), hearts (governs and patrols), mixed, responsive (patrols then sweeps where Cells raided),"
