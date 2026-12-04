@@ -8,8 +8,9 @@ in the spirit of Robert Axelrod's tournaments.
 
 The tournament runs twice, as the Play-It does:
   Game one:  exactly ten rounds, and everyone knows it.
-  Game two:  after each round, the game goes on with probability 0.9, so it
-             lasts ten rounds on average, but nobody knows when it will stop.
+  Game two:  a third person secretly picks the last round, anywhere from five
+             to fifteen, so it lasts ten rounds on average, but nobody playing
+             knows when it will stop.
 Watch what the strategies that "know" the last round do with it, and what that
 costs them when the end is uncertain: that's the shadow of the future.
 
@@ -69,6 +70,7 @@ def play(a, b, rounds, known_end, noise):
     """Play one match. Returns each side's total score and the number of rounds played."""
     ma, mb, sa, sb = [], [], 0, 0
     r = 0
+    stop = rounds if known_end else random.randint(5, 15)  # Game two: the third person's secret pick
     while True:
         left = rounds - r if known_end else None
         x, y = a(ma, mb, left), b(mb, ma, left)
@@ -79,9 +81,7 @@ def play(a, b, rounds, known_end, noise):
         pa, pb = PAYOFF[x, y]
         ma.append(x); mb.append(y); sa += pa; sb += pb
         r += 1
-        if known_end and r == rounds:
-            break
-        if not known_end and random.random() > 0.9:
+        if r == stop:
             break
     return sa, sb, r
 
@@ -115,7 +115,7 @@ def main():
     args = p.parse_args()
     random.seed(args.seed)
     show("Game one: exactly ten rounds, and everyone knows it", tournament(True, args.noise, args.repeats))
-    show("Game two: the end could come after any round", tournament(False, args.noise, args.repeats))
+    show("Game two: the end comes somewhere from round 5 to 15, unannounced", tournament(False, args.noise, args.repeats))
     print("\nThings to look for: Tit for Tat does well overall, though it never outscores the opponent")
     print("in front of it; knowing the last round is worth something only while the end is known;")
     print("and with --noise, shells fired by mistake punish the strategies that never forgive.")
