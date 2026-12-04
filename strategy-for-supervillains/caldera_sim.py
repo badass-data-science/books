@@ -48,11 +48,11 @@ def neighbors(i):
 
 class Game:
     def __init__(self, rng, inc, ins, pillars=False, rival=False, suspected_rule=False,
-                 raid_risk=0, patience=START_PATIENCE, raid_supply=True):
+                 raid_risk=2, patience=START_PATIENCE, raid_supply=True):
         self.rng, self.inc_style, self.ins_style = rng, inc, ins
         self.pillars, self.rival = pillars, rival
         self.suspected_rule = suspected_rule   # house rule: a Sweep on a Suspected island hits on 2+
-        self.raid_risk = raid_risk             # house rule: raiding a garrisoned island loses the Cell on a roll of raid_risk or less
+        self.raid_risk = raid_risk             # Appendix E: raiding an island with a Garrison loses the Cell on a roll of raid_risk or less (2)
         self.raid_supply = raid_supply         # house rule (when False): a Raid costs Patience only, not Supply
         self.support = [0] * N
         self.garrison = [0] * N
@@ -306,12 +306,11 @@ def report(games, seed):
     for title, opts in [("Two players", {}), ("With the Pillars", {"pillars": True}),
                         ("With the Rival", {"rival": True}), ("All four", {"pillars": True, "rival": True}),
                         ("House rule: a Sweep on a Suspected island hits on 2+", {"suspected_rule": True}),
+                        ("House rule: raiding never risks the Cell", {"raid_risk": 0}),
                         ("House rule: raiding an island with a Garrison loses the Cell on a 1", {"raid_risk": 1}),
-                        ("House rule: raiding an island with a Garrison loses the Cell on a 1-2", {"raid_risk": 2}),
                         ("House rule: raiding an island with a Garrison loses the Cell on a 1-3", {"raid_risk": 3}),
                         ("House rule: a Raid costs Patience only, not Supply", {"raid_supply": False}),
-                        ("House rule: Patience starts at 30", {"patience": 30}),
-                        ("House rule: Suspected 2+, and raiding a Garrison loses the Cell on a 1-2", {"suspected_rule": True, "raid_risk": 2})]:
+                        ("House rule: Patience starts at 30", {"patience": 30})]:
         table = run(games, seed, **opts)
         print(f"\n== {title} ==")
         head = "Incumbent \\ Insurgent".ljust(22) + "".join(b.rjust(12) for b in INSURGENTS)
