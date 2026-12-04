@@ -28,7 +28,8 @@ N = 7            # islands, in a ring
 ROUNDS = 12
 START_PATIENCE, START_SUPPLY, UPKEEP = 20, 10, 3
 START_GARRISONS, START_CELLS = 12, 4
-RIVAL_START, RIVAL_TARGET = 6, 20
+RIVAL_START, RIVAL_TARGET = 0, 20
+PILLARS_MOVES, PILLARS_PATIENCE = 1, 12
 
 ASSUMPTIONS = [
     "Appendix E's rules settle the order of play, Friction's costs, Suspected (no effect), the Rival's one sale to each side a round, and when the Pillars and the Rival act; the simulator follows them.",
@@ -48,7 +49,7 @@ def neighbors(i):
 
 class Game:
     def __init__(self, rng, inc, ins, pillars=False, rival=False, suspected_rule=False,
-                 raid_risk=2, patience=START_PATIENCE, raid_supply=True):
+                 raid_risk=2, patience=START_PATIENCE, raid_supply=True, old_sides=False):
         self.rng, self.inc_style, self.ins_style = rng, inc, ins
         self.pillars, self.rival = pillars, rival
         self.suspected_rule = suspected_rule   # house rule: a Sweep on a Suspected island hits on 2+
@@ -62,7 +63,8 @@ class Game:
         for _ in range(START_CELLS):             # hidden, scattered
             self.cells[rng.randrange(N)] += 1
         self.patience, self.supply = patience, START_SUPPLY
-        self.tokens = RIVAL_START
+        self.old_sides = old_sides             # the Pillars' and Rival's rules before 2026-12-04
+        self.tokens = 6 if old_sides else RIVAL_START
         self.suspected = set()
         self.sales = collections.Counter()
 
@@ -161,7 +163,7 @@ class Game:
         if not self.pillars:
             return
         s, used = self.support, set()          # two different islands, 1 each
-        for _ in range(2):
+        for _ in range(2 if self.old_sides else PILLARS_MOVES):
             extreme = [i for i in range(N) if abs(s[i]) == 2 and i not in used]
             if extreme:
                 i = self.rng.choice(extreme); s[i] -= 1 if s[i] > 0 else -1; used.add(i)
@@ -174,7 +176,7 @@ class Game:
     def play(self):
         rng = self.rng
         for rnd in range(1, ROUNDS + 1):
-            lost_before = self.patience
+            lost_before, sales_before = self.patience, sum(self.sales.values())
             # 1. Upkeep
             if self.supply >= UPKEEP:
                 self.supply -= UPKEEP
@@ -253,7 +255,8 @@ class Game:
                     return self.over_result(rnd)
             self.pillars_move()
             if self.rival:
-                self.tokens += 1 + max(0, lost_before - self.patience)
+                self.tokens += max(0, lost_before - self.patience) + (
+                    1 if self.old_sides else sum(self.sales.values()) - sales_before)
             if self.over():
                 return self.over_result(rnd)
         if sum(1 for x in self.support if x >= 1) >= 4:
@@ -270,7 +273,7 @@ class Game:
         return self.result("incumbent", "no cells", rnd)
 
     def result(self, winner, how, rnd):
-        pillars_win = (self.pillars and rnd == ROUNDS and self.patience >= 8
+        pillars_win = (self.pillars and rnd == ROUNDS and self.patience >= (8 if self.old_sides else PILLARS_PATIENCE)
                        and all(abs(x) < 2 for x in self.support) and sum(self.cells) >= 3)
         rival_win = self.rival and rnd == ROUNDS and how in ("islands", "held") and self.tokens >= RIVAL_TARGET
         return dict(winner=winner, how=how, rounds=rnd, pillars=pillars_win, rival=rival_win,
@@ -310,7 +313,8 @@ def report(games, seed):
                         ("House rule: raiding an island with a Garrison loses the Cell on a 1", {"raid_risk": 1}),
                         ("House rule: raiding an island with a Garrison loses the Cell on a 1-3", {"raid_risk": 3}),
                         ("House rule: a Raid costs Patience only, not Supply", {"raid_supply": False}),
-                        ("House rule: Patience starts at 30", {"patience": 30})]:
+                        ("House rule: Patience starts at 30", {"patience": 30}),
+                        ("House rule: easier Pillars and Rival (two Support moves, Patience 8; Rival starts with 6, earns 1 a round)", {"pillars": True, "rival": True, "old_sides": True})]:
         table = run(games, seed, **opts)
         print(f"\n== {title} ==")
         head = "Incumbent \\ Insurgent".ljust(22) + "".join(b.rjust(12) for b in INSURGENTS)
